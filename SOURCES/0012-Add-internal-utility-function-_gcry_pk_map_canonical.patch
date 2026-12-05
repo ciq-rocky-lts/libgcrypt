@@ -1,0 +1,65 @@
+From 71e1f81f4bd8db8672ef1c03da1ae6bc218ed17e Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Thu, 26 Sep 2024 19:15:31 -0700
+Subject: [PATCH 12/34] Add internal utility function
+ _gcry_pk_map_canonical_algo_name()
+
+Given a PK algorithm name it returns the canonical
+name stored in the algorithm spec struct, or
+NULL if it doesn't exist.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/pubkey.c  | 23 +++++++++++++++++++++++
+ src/gcrypt-int.h |  1 +
+ 2 files changed, 24 insertions(+)
+
+diff --git a/cipher/pubkey.c b/cipher/pubkey.c
+index 7fdb777..788f3ae 100644
+--- a/cipher/pubkey.c
++++ b/cipher/pubkey.c
+@@ -216,6 +216,29 @@ _gcry_pk_algo_name (int algo)
+ }
+ 
+ 
++/*
++ * Return the canonical name of the public key algorithm,
++ * or NULL if it doesn't exist. We're not checking if it's
++ * enabled or fips available here, we just want the canonical
++ * name.
++ */
++
++const char *_gcry_pk_map_canonical_algo_name (const char *name)
++{
++  gcry_pk_spec_t *spec;
++
++  if (name == NULL) {
++    return NULL;
++  }
++
++  spec = spec_from_name(name);
++  if (spec) {
++    return spec->name;
++  }
++  return NULL;
++}
++
++
+ /****************
+  * A USE of 0 means: don't care.
+  */
+diff --git a/src/gcrypt-int.h b/src/gcrypt-int.h
+index 5d4ad3c..7474d72 100644
+--- a/src/gcrypt-int.h
++++ b/src/gcrypt-int.h
+@@ -101,6 +101,7 @@ gpg_err_code_t _gcry_pk_ctl (int cmd, void *buffer, size_t buflen);
+ gpg_err_code_t _gcry_pk_algo_info (int algo, int what,
+                                    void *buffer, size_t *nbytes);
+ const char *_gcry_pk_algo_name (int algorithm) _GCRY_GCC_ATTR_PURE;
++const char *_gcry_pk_map_canonical_algo_name (const char *name);
+ int _gcry_pk_map_name (const char* name) _GCRY_GCC_ATTR_PURE;
+ unsigned int _gcry_pk_get_nbits (gcry_sexp_t key) _GCRY_GCC_ATTR_PURE;
+ unsigned char *_gcry_pk_get_keygrip (gcry_sexp_t key, unsigned char *array);
+-- 
+2.43.5
+

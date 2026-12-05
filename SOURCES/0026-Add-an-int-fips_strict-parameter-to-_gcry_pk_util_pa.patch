@@ -1,0 +1,141 @@
+From d038cbd8ceec38b015c79a4ccd86faf054b6cceb Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 13:10:58 -0700
+Subject: [PATCH 26/34] Add an 'int fips_strict' parameter to
+ _gcry_pk_util_parse_flaglist().
+
+Finally we can loosen restrictions for selftest mode,
+and for implicitly non-approved code paths.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/dsa.c             |  2 +-
+ cipher/ecc-curves.c      |  2 +-
+ cipher/ecc.c             |  2 +-
+ cipher/pubkey-internal.h |  3 ++-
+ cipher/pubkey-util.c     | 13 ++++++++++---
+ cipher/rsa.c             |  3 ++-
+ 6 files changed, 17 insertions(+), 8 deletions(-)
+
+diff --git a/cipher/dsa.c b/cipher/dsa.c
+index daed697..086ad49 100644
+--- a/cipher/dsa.c
++++ b/cipher/dsa.c
+@@ -819,7 +819,7 @@ dsa_generate (const gcry_sexp_t genparms, gcry_sexp_t *r_skey)
+   l1 = sexp_find_token (genparms, "flags", 0);
+   if (l1)
+     {
+-      rc = _gcry_pk_util_parse_flaglist (l1, &flags, NULL);
++      rc = _gcry_pk_util_parse_flaglist (l1, &flags, NULL, 0);
+       sexp_release (l1);
+       if (rc)
+         return rc;\
+diff --git a/cipher/ecc-curves.c b/cipher/ecc-curves.c
+index 884d937..078a509 100644
+--- a/cipher/ecc-curves.c
++++ b/cipher/ecc-curves.c
+@@ -1068,7 +1068,7 @@ mpi_ec_get_elliptic_curve (elliptic_curve_t *E, int *r_flags,
+         {
+           int flags = 0;
+ 
+-          errc = _gcry_pk_util_parse_flaglist (l1, &flags, NULL);
++          errc = _gcry_pk_util_parse_flaglist (l1, &flags, NULL, fips_strict);
+           sexp_release (l1);
+           l1 = NULL;
+           if (errc)
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index 7d0b842..c3ba5fd 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -1430,7 +1430,7 @@ compute_keygrip (gcry_md_hd_t md, gcry_sexp_t keyparms)
+   l1 = sexp_find_token (keyparms, "flags", 0);
+   if (l1)
+     {
+-      rc = _gcry_pk_util_parse_flaglist (l1, &flags, NULL);
++      rc = _gcry_pk_util_parse_flaglist (l1, &flags, NULL, fips_strict);
+       if (rc)
+         goto leave;
+     }
+diff --git a/cipher/pubkey-internal.h b/cipher/pubkey-internal.h
+index b8fa5be..5e516a8 100644
+--- a/cipher/pubkey-internal.h
++++ b/cipher/pubkey-internal.h
+@@ -23,7 +23,8 @@
+ /*-- pubkey-util.c --*/
+ gpg_err_code_t _gcry_pk_util_parse_flaglist (gcry_sexp_t list,
+                                              int *r_flags,
+-                                             enum pk_encoding *r_encoding);
++                                             enum pk_encoding *r_encoding,
++                                             int fips_strict);
+ gpg_err_code_t _gcry_pk_util_get_nbits (gcry_sexp_t list,
+                                         unsigned int *r_nbits);
+ gpg_err_code_t _gcry_pk_util_get_rsa_use_e (gcry_sexp_t list,
+diff --git a/cipher/pubkey-util.c b/cipher/pubkey-util.c
+index 70e38f2..9f459f7 100644
+--- a/cipher/pubkey-util.c
++++ b/cipher/pubkey-util.c
+@@ -53,7 +53,8 @@ pss_verify_cmp (void *opaque, gcry_mpi_t tmp)
+    or an error code. */
+ gpg_err_code_t
+ _gcry_pk_util_parse_flaglist (gcry_sexp_t list,
+-                              int *r_flags, enum pk_encoding *r_encoding)
++                              int *r_flags, enum pk_encoding *r_encoding,
++                              int fips_strict)
+ {
+   gpg_err_code_t rc = 0;
+   const char *s;
+@@ -554,6 +555,11 @@ _gcry_pk_util_preparse_encval (gcry_sexp_t sexp, const char **algo_names,
+   size_t n;
+   int parsed_flags = 0;
+   int i;
++  /*
++   * Only called from encrypt operations, which are
++   * implicitly fips disallowed anyway.
++   */
++  int fips_strict = 0;
+ 
+   *r_parms = NULL;
+ 
+@@ -585,7 +591,7 @@ _gcry_pk_util_preparse_encval (gcry_sexp_t sexp, const char **algo_names,
+       const char *s;
+ 
+       /* There is a flags element - process it.  */
+-      rc = _gcry_pk_util_parse_flaglist (l2, &parsed_flags, &ctx->encoding);
++      rc = _gcry_pk_util_parse_flaglist (l2, &parsed_flags, &ctx->encoding, fips_strict);
+       if (rc)
+         goto leave;
+       if (ctx->encoding == PUBKEY_ENC_PSS)
+@@ -780,7 +786,8 @@ _gcry_pk_util_data_to_mpi (gcry_sexp_t input, gcry_mpi_t *ret_mpi,
+     if (lflags)
+       {
+         if (_gcry_pk_util_parse_flaglist (lflags,
+-                                          &parsed_flags, &ctx->encoding))
++                                          &parsed_flags, &ctx->encoding,
++                                          fips_strict))
+           unknown_flag = 1;
+         sexp_release (lflags);
+       }
+diff --git a/cipher/rsa.c b/cipher/rsa.c
+index c55b3a4..04ca5d6 100644
+--- a/cipher/rsa.c
++++ b/cipher/rsa.c
+@@ -1196,6 +1196,7 @@ rsa_generate (const gcry_sexp_t genparms, gcry_sexp_t *r_skey)
+   gcry_sexp_t l1;
+   gcry_sexp_t swap_info = NULL;
+   int testparms = 0;
++  int fips_strict = 1;
+ 
+   memset (&sk, 0, sizeof sk);
+ 
+@@ -1211,7 +1212,7 @@ rsa_generate (const gcry_sexp_t genparms, gcry_sexp_t *r_skey)
+   l1 = sexp_find_token (genparms, "flags", 0);
+   if (l1)
+     {
+-      ec = _gcry_pk_util_parse_flaglist (l1, &flags, NULL);
++      ec = _gcry_pk_util_parse_flaglist (l1, &flags, NULL, fips_strict);
+       sexp_release (l1);
+       if (ec)
+         return ec;
+-- 
+2.43.5
+

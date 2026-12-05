@@ -1,0 +1,159 @@
+From da3b17e2094a1fc8f5ac7feda300d9709b376656 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 11:53:32 -0700
+Subject: [PATCH 24/34] Add an 'int fips_strict' paramter to
+ _gcry_mpi_ec_internal_new().
+
+CHECKME_FIPS - does this need to be 0 or 1 in:
+
+cipher/ecc.c:ecc_check_secret_key()
+cipher/ecc.c:compute_keygrip() ?
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/ecc-curves.c |  2 +-
+ cipher/ecc-ecdh.c   |  2 +-
+ cipher/ecc.c        | 19 ++++++++++++-------
+ src/mpi.h           |  2 +-
+ 4 files changed, 15 insertions(+), 10 deletions(-)
+
+diff --git a/cipher/ecc-curves.c b/cipher/ecc-curves.c
+index 8fd95a9..80f24e3 100644
+--- a/cipher/ecc-curves.c
++++ b/cipher/ecc-curves.c
+@@ -1261,7 +1261,7 @@ mpi_ec_setup_elliptic_curve (mpi_ec_t ec, int flags,
+ 
+ gpg_err_code_t
+ _gcry_mpi_ec_internal_new (mpi_ec_t *r_ec, int *r_flags, const char *name_op,
+-                           gcry_sexp_t keyparam, const char *curvename)
++                           gcry_sexp_t keyparam, const char *curvename, int fips_strict)
+ {
+   gpg_err_code_t errc;
+   elliptic_curve_t E;
+diff --git a/cipher/ecc-ecdh.c b/cipher/ecc-ecdh.c
+index d6b8991..41d66ec 100644
+--- a/cipher/ecc-ecdh.c
++++ b/cipher/ecc-ecdh.c
+@@ -42,7 +42,7 @@ prepare_ec (mpi_ec_t *r_ec, const char *name)
+   if (!strcmp (name, "Curve25519"))
+     flags = PUBKEY_FLAG_DJB_TWEAK;
+ 
+-  return _gcry_mpi_ec_internal_new (r_ec, &flags, "ecc_mul_point", NULL, name);
++  return _gcry_mpi_ec_internal_new (r_ec, &flags, "ecc_mul_point", NULL, name, 1);
+ }
+ 
+ unsigned int
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index aaf142c..7d0b842 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -578,8 +578,9 @@ ecc_generate (const gcry_sexp_t genparms, gcry_sexp_t *r_skey)
+   gcry_mpi_t base = NULL;
+   gcry_mpi_t public = NULL;
+   int flags = 0;
++  int fips_strict = 1;
+ 
+-  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecgen curve", genparms, NULL);
++  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecgen curve", genparms, NULL, fips_strict);
+   if (rc)
+     goto leave;
+ 
+@@ -729,11 +730,12 @@ ecc_check_secret_key (gcry_sexp_t keyparms)
+   gcry_err_code_t rc;
+   int flags = 0;
+   mpi_ec_t ec = NULL;
++  int fips_strict = 1; /* CHECKME_FIPS */
+ 
+   /*
+    * Extract the key.
+    */
+-  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_testkey", keyparms, NULL);
++  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_testkey", keyparms, NULL, fips_strict);
+   if (rc)
+     goto leave;
+   if (!ec->p || !ec->a || !ec->b || !ec->G || !ec->n || !ec->Q || !ec->d)
+@@ -770,7 +772,7 @@ ecc_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips
+   /*
+    * Extract the key.
+    */
+-  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_sign", keyparms, NULL);
++  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_sign", keyparms, NULL, fips_strict);
+   if (rc)
+     goto leave;
+   if (!ec->p || !ec->a || !ec->b || !ec->G || !ec->n || !ec->d)
+@@ -874,7 +876,7 @@ ecc_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+    * Extract the key.
+    */
+   rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_verify",
+-                                  s_keyparms, NULL);
++                                  s_keyparms, NULL, fips_strict);
+   if (rc)
+     goto leave;
+   if (!ec->p || !ec->a || !ec->b || !ec->G || !ec->n || !ec->Q)
+@@ -1009,6 +1011,7 @@ ecc_encrypt_raw (gcry_sexp_t *r_ciph, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+   mpi_ec_t ec = NULL;
+   int flags = 0;
+   int no_error_on_infinity;
++  int fips_strict = 0;
+ 
+   _gcry_pk_util_init_encoding_ctx (&ctx, PUBKEY_OP_ENCRYPT,
+                                    (nbits = ecc_get_nbits (keyparms)));
+@@ -1016,7 +1019,7 @@ ecc_encrypt_raw (gcry_sexp_t *r_ciph, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+   /*
+    * Extract the key.
+    */
+-  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_encrypt", keyparms, NULL);
++  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_encrypt", keyparms, NULL, fips_strict);
+   if (rc)
+     goto leave;
+ 
+@@ -1181,6 +1184,7 @@ ecc_decrypt_raw (gcry_sexp_t *r_plain, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+   gcry_mpi_t r = NULL;
+   int flags = 0;
+   int enable_specific_point_validation;
++  int fips_strict = 0;
+ 
+   point_init (&kG);
+   point_init (&R);
+@@ -1191,7 +1195,7 @@ ecc_decrypt_raw (gcry_sexp_t *r_plain, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+   /*
+    * Extract the key.
+    */
+-  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_decrypt", keyparms, NULL);
++  rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_decrypt", keyparms, NULL, fips_strict);
+   if (rc)
+     goto leave;
+ 
+@@ -1415,6 +1419,7 @@ compute_keygrip (gcry_md_hd_t md, gcry_sexp_t keyparms)
+   const unsigned char *raw;
+   unsigned int n;
+   int maybe_uncompress;
++  int fips_strict = 0; /* CHECKME_FIPS */
+ 
+   /* Clear the values first.  */
+   for (idx=0; idx < N_COMPONENTS; idx++)
+@@ -1558,7 +1563,7 @@ compute_keygrip (gcry_md_hd_t md, gcry_sexp_t keyparms)
+            * can do computations.  We have them in VALUES but it is
+            * possible that the caller provided them as opaque MPIs. */
+           rc = _gcry_mpi_ec_internal_new (&ec, &flags, "ecc_keygrip",
+-                                          keyparms, NULL);
++                                          keyparms, NULL, fips_strict);
+           if (rc)
+             goto leave;
+           if (!ec->p || !ec->a || !ec->b || !ec->G || !ec->n)
+diff --git a/src/mpi.h b/src/mpi.h
+index 9e234ef..9c2154d 100644
+--- a/src/mpi.h
++++ b/src/mpi.h
+@@ -320,7 +320,7 @@ gpg_err_code_t _gcry_mpi_ec_new (gcry_ctx_t *r_ctx,
+ gpg_err_code_t _gcry_mpi_ec_internal_new (mpi_ec_t *r_ec, int *r_flags,
+                                           const char *name_op,
+                                           gcry_sexp_t keyparam,
+-                                          const char *curvename);
++                                          const char *curvename, int fips_strict);
+ 
+ 
+ 
+-- 
+2.43.5
+

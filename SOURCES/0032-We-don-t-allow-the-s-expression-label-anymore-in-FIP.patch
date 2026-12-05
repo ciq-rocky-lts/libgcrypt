@@ -1,0 +1,31 @@
+From b813f5114342b425295affe8f6bdcdf7199bcff6 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 27 Sep 2024 16:32:10 -0700
+Subject: [PATCH 32/34] We don't allow the s-expression (label) anymore in
+ FIPS, so skip tests/t-ecdsa
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ tests/t-ecdsa.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/tests/t-ecdsa.c b/tests/t-ecdsa.c
+index 9a0773b..ff4b265 100644
+--- a/tests/t-ecdsa.c
++++ b/tests/t-ecdsa.c
+@@ -637,8 +637,10 @@ main (int argc, char **argv)
+   xgcry_control ((GCRYCTL_ENABLE_QUICK_RANDOM, 0));
+   xgcry_control ((GCRYCTL_INITIALIZATION_FINISHED, 0));
+ 
+-  if (gcry_fips_mode_active ())
+-    in_fips_mode = 1;
++  if (gcry_fips_mode_active ()) {
++    puts ("[skipped in fips mode]");
++    return 0;
++  }
+ 
+   start_timer ();
+   check_ecdsa (fname);
+-- 
+2.43.5
+

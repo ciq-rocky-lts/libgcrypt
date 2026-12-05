@@ -1,0 +1,74 @@
+From ef355c85305545b35ef6ec15d9e2b64dd10208f0 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Tue, 24 Sep 2024 09:35:21 -0700
+Subject: [PATCH 05/34] Flag cipher modes in FIPS to allowed modes only.
+
+Allowed modes are:
+
+GCRY_CIPHER_MODE_ECB
+GCRY_CIPHER_MODE_CBC
+GCRY_CIPHER_MODE_CFB
+GCRY_CIPHER_MODE_CFB8
+GCRY_CIPHER_MODE_OFB
+GCRY_CIPHER_MODE_CTR
+GCRY_CIPHER_MODE_CCM
+GCRY_CIPHER_MODE_XTS
+GCRY_CIPHER_MODE_AESWRAP
+GCRY_CIPHER_MODE_CMAC
+
+Note _gcry_fips_indicator_cipher() does not
+include GCRY_CIPHER_MODE_CMAC as this is an
+internal mode only.
+
+These modes set the fips_approved bitfield
+in the handle to 1.
+
+All other modes are allowed but leave the
+internal fips_approved bitfield in the
+handle as 0, marking the cipher as operating
+in fips non approved mode.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/cipher.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/cipher/cipher.c b/cipher/cipher.c
+index d1443a6..d171b94 100644
+--- a/cipher/cipher.c
++++ b/cipher/cipher.c
+@@ -690,6 +690,31 @@ _gcry_cipher_open_internal (gcry_cipher_hd_t *handle,
+             default:
+               break;
+             }
++
++          if (fips_mode ()) {
++            /* FIPS only allows the following cipher modes. */
++            switch (mode) {
++              case GCRY_CIPHER_MODE_ECB:
++              case GCRY_CIPHER_MODE_CBC:
++              case GCRY_CIPHER_MODE_CFB:
++              case GCRY_CIPHER_MODE_CFB8:
++              case GCRY_CIPHER_MODE_OFB:
++              case GCRY_CIPHER_MODE_CTR:
++              case GCRY_CIPHER_MODE_CCM:
++              case GCRY_CIPHER_MODE_XTS:
++              case GCRY_CIPHER_MODE_AESWRAP:
++              case GCRY_CIPHER_MODE_CMAC:
++                h->fips_approved = 1;
++                break;
++              default:
++                /*
++                 * All other modes we allow but
++                 * leave the handle in a
++                 * fips non approved mode.
++                 */
++                break;
++            }
++          }
+         }
+     }
+ 
+-- 
+2.43.5
+

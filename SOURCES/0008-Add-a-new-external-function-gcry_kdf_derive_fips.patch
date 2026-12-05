@@ -1,0 +1,284 @@
+From 1bbc14a77facca8c33a404c5694d6adb1ba15ed6 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Tue, 24 Sep 2024 10:21:02 -0700
+Subject: [PATCH 08/34] Add a new external function gcry_kdf_derive_fips().
+
+Returns a value showing all non-FIPS approved KDF algorithms.
+
+GCRY_KDF_SIMPLE_S2K:
+GCRY_KDF_SALTED_S2K:
+GCRY_KDF_ITERSALTED_S2K:
+GCRY_KDF_SCRYPT:
+
+are non-approved. Takes an additional parameter:
+
+unsigned int *fips_approved_ptr;
+
+which returns 1 if the KDF is fips approved,
+0 if not.
+
+Re-define gcry_kdf_derive() as a caller of
+gcry_kdf_derive_fips() ignoring the fips_approved
+value return to avoid duplicating code.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/kdf.c       | 55 +++++++++++++++++++++++++++++++++-------------
+ src/gcrypt-int.h   |  5 +++--
+ src/gcrypt.h.in    |  8 +++++++
+ src/libgcrypt.def  |  1 +
+ src/libgcrypt.vers |  1 +
+ src/visibility.c   | 22 +++++++++++++++----
+ src/visibility.h   |  2 ++
+ 7 files changed, 73 insertions(+), 21 deletions(-)
+
+diff --git a/cipher/kdf.c b/cipher/kdf.c
+index 31101af..ad7a4bc 100644
+--- a/cipher/kdf.c
++++ b/cipher/kdf.c
+@@ -160,6 +160,18 @@ _gcry_kdf_pkdf2 (const void *passphrase, size_t passphraselen,
+     return GPG_ERR_INV_VALUE;
+ #endif
+ 
++  /*
++   * FIPS prohibits MD5.
++   * We already prohibit MD5 from being instantiated
++   * so this isn't strictly needed, but it's belt-and-braces
++   * code.
++   */
++  if (fips_mode ()) {
++    if (hashalgo == GCRY_MD_MD5 || hashalgo == GCRY_MAC_HMAC_MD5) {
++      return GPG_ERR_DIGEST_ALGO;
++    }
++  }
++
+   /* FIPS requires minimum passphrase length, see FIPS 140-3 IG D.N */
+   if (fips_mode () && passphraselen < 8)
+     return GPG_ERR_INV_VALUE;
+@@ -256,15 +268,20 @@ _gcry_kdf_pkdf2 (const void *passphrase, size_t passphraselen,
+    but certain KDF algorithm may use it differently.  {SALT,SALTLEN}
+    is a salt as needed by most KDF algorithms.  ITERATIONS is a
+    positive integer parameter to most KDFs.  0 is returned on success,
+-   or an error code on failure.  */
++   or an error code on failure. If in fips mode and the operation
++   was a success then *fips_approved contains 1 if a FIPS-140-3
++   approved algorithm was used, 0 if not. */
++
+ gpg_err_code_t
+-_gcry_kdf_derive (const void *passphrase, size_t passphraselen,
+-                  int algo, int subalgo,
+-                  const void *salt, size_t saltlen,
+-                  unsigned long iterations,
+-                  size_t keysize, void *keybuffer)
++_gcry_kdf_derive_fips (const void *passphrase, size_t passphraselen,
++                       int algo, int subalgo,
++                       const void *salt, size_t saltlen,
++                       unsigned long iterations,
++                       size_t keysize, void *keybuffer,
++                       unsigned int *fips_approved_ptr)
+ {
+   gpg_err_code_t ec;
++  unsigned int fips_approved = 0;
+ 
+   if (!passphrase)
+     {
+@@ -272,13 +289,12 @@ _gcry_kdf_derive (const void *passphrase, size_t passphraselen,
+       goto leave;
+     }
+ 
+-  if (!keybuffer || !keysize)
++  if (!keybuffer || !keysize || !fips_approved_ptr)
+     {
+       ec = GPG_ERR_INV_VALUE;
+       goto leave;
+     }
+ 
+-
+   switch (algo)
+     {
+     case GCRY_KDF_SIMPLE_S2K:
+@@ -299,8 +315,12 @@ _gcry_kdf_derive (const void *passphrase, size_t passphraselen,
+       if (!saltlen)
+         ec = GPG_ERR_INV_VALUE;
+       else
+-        ec = _gcry_kdf_pkdf2 (passphrase, passphraselen, subalgo,
+-                              salt, saltlen, iterations, keysize, keybuffer);
++        {
++          if (fips_mode ())
++            fips_approved = 1;
++          ec = _gcry_kdf_pkdf2 (passphrase, passphraselen, subalgo,
++                                salt, saltlen, iterations, keysize, keybuffer);
++        }
+       break;
+ 
+     case 41:
+@@ -319,9 +339,11 @@ _gcry_kdf_derive (const void *passphrase, size_t passphraselen,
+     }
+ 
+  leave:
++  if (fips_approved_ptr != NULL)
++    *fips_approved_ptr = fips_approved;
+   return ec;
+ }
+-
++ 
+ #include "bufhelp.h"
+ 
+ typedef struct argon2_context *argon2_ctx_t;
+@@ -1037,25 +1059,28 @@ check_one (int algo, int hash_algo,
+   unsigned char key[512]; /* hardcoded to avoid allocation */
+   size_t keysize = expectlen;
+   int rv;
++  unsigned int fips_allowed = 0;
+ 
+   if (keysize > sizeof(key))
+     return "invalid tests data";
+ 
+-  rv = _gcry_kdf_derive (passphrase, passphraselen, algo,
++  rv = _gcry_kdf_derive_fips (passphrase, passphraselen, algo,
+                          hash_algo, salt, saltlen, iterations,
+-                         keysize, key);
++                         keysize, key, &fips_allowed);
+   /* In fips mode we have special requirements for the input and
+    * output parameters */
+   if (fips_mode ())
+     {
++      if (fips_allowed == 0)
++        return "gcry_kdf_derive_fips did not return fips_allowed in FIPS Mode";
+       if (rv && (passphraselen < 8 || saltlen < 16 ||
+                  iterations < 1000 || expectlen < 14))
+         return NULL;
+       else if (rv)
+-        return "gcry_kdf_derive unexpectedly failed in FIPS Mode";
++        return "gcry_kdf_derive_fips unexpectedly failed in FIPS Mode";
+     }
+   else if (rv)
+-    return "gcry_kdf_derive failed";
++    return "gcry_kdf_derive_fips failed";
+ 
+   if (memcmp (key, expect, expectlen))
+     return "does not match";
+diff --git a/src/gcrypt-int.h b/src/gcrypt-int.h
+index 08977d3..6f0ff8f 100644
+--- a/src/gcrypt-int.h
++++ b/src/gcrypt-int.h
+@@ -201,11 +201,12 @@ int _gcry_mac_map_name (const char *name) _GCRY_GCC_ATTR_PURE;
+ #define _gcry_mac_reset(h)  _gcry_mac_ctl ((h), GCRYCTL_RESET, NULL, 0)
+ 
+ 
+-gpg_err_code_t _gcry_kdf_derive (const void *passphrase, size_t passphraselen,
++gpg_err_code_t _gcry_kdf_derive_fips (const void *passphrase, size_t passphraselen,
+                                  int algo, int subalgo,
+                                  const void *salt, size_t saltlen,
+                                  unsigned long iterations,
+-                                 size_t keysize, void *keybuffer);
++                                 size_t keysize, void *keybuffer,
++                                 unsigned int *fips_approved_ptr);
+ 
+ gpg_err_code_t _gcry_kdf_open (gcry_kdf_hd_t *hd, int algo, int subalgo,
+                                const unsigned long *param,
+diff --git a/src/gcrypt.h.in b/src/gcrypt.h.in
+index ec516b7..06167f7 100644
+--- a/src/gcrypt.h.in
++++ b/src/gcrypt.h.in
+@@ -1616,6 +1616,14 @@ gpg_error_t gcry_kdf_derive (const void *passphrase, size_t passphraselen,
+                              unsigned long iterations,
+                              size_t keysize, void *keybuffer);
+ 
++/* Derive a key from a passphrase. Returns FIPS approval version.  */
++gpg_error_t gcry_kdf_derive_fips (const void *passphrase, size_t passphraselen,
++                                  int algo, int subalgo,
++                                  const void *salt, size_t saltlen,
++                                  unsigned long iterations,
++                                  size_t keysize, void *keybuffer,
++                                  unsigned int *fips_approved_ptr);
++
+ /* Another API to derive a key from a passphrase.  */
+ typedef struct gcry_kdf_handle *gcry_kdf_hd_t;
+ 
+diff --git a/src/libgcrypt.def b/src/libgcrypt.def
+index d6de731..cbf07d8 100644
+--- a/src/libgcrypt.def
++++ b/src/libgcrypt.def
+@@ -297,5 +297,6 @@ EXPORTS
+       gcry_kdf_compute          @259
+       gcry_kdf_final            @260
+       gcry_kdf_close            @261
++      gcry_kdf_derive           @262
+ 
+ ;; end of file with public symbols for Windows.
+diff --git a/src/libgcrypt.vers b/src/libgcrypt.vers
+index 2e274f6..57dabc0 100644
+--- a/src/libgcrypt.vers
++++ b/src/libgcrypt.vers
+@@ -125,6 +125,7 @@ GCRYPT_1.6 {
+     gcry_pk_hash_sign; gcry_pk_hash_verify; gcry_pk_random_override_new;
+ 
+     gcry_kdf_open; gcry_kdf_compute; gcry_kdf_final; gcry_kdf_close;
++    gcry_kdf_derive_fips;
+   local:
+     *;
+ 
+diff --git a/src/visibility.c b/src/visibility.c
+index 5c64618..b8fd8fc 100644
+--- a/src/visibility.c
++++ b/src/visibility.c
+@@ -1360,17 +1360,31 @@ gcry_md_debug (gcry_md_hd_t hd, const char *suffix)
+ }
+ 
+ gpg_error_t
+-gcry_kdf_derive (const void *passphrase, size_t passphraselen,
++gcry_kdf_derive_fips (const void *passphrase, size_t passphraselen,
+                  int algo, int hashalgo,
+                  const void *salt, size_t saltlen,
+                  unsigned long iterations,
+-                 size_t keysize, void *keybuffer)
++                 size_t keysize, void *keybuffer,
++                 unsigned int *fips_approved_ptr)
+ {
+   if (!fips_is_operational ())
+     return gpg_error (fips_not_operational ());
+-  return gpg_error (_gcry_kdf_derive (passphrase, passphraselen, algo, hashalgo,
++  return gpg_error (_gcry_kdf_derive_fips (passphrase, passphraselen, algo, hashalgo,
++                                      salt, saltlen, iterations,
++                                      keysize, keybuffer, fips_approved_ptr));
++}
++
++gpg_error_t
++gcry_kdf_derive (const void *passphrase, size_t passphraselen,
++                 int algo, int hashalgo,
++                 const void *salt, size_t saltlen,
++                 unsigned long iterations,
++                 size_t keysize, void *keybuffer)
++{
++  unsigned int fips_approved = 0;
++  return gpg_error (_gcry_kdf_derive_fips (passphrase, passphraselen, algo, hashalgo,
+                                       salt, saltlen, iterations,
+-                                      keysize, keybuffer));
++                                      keysize, keybuffer, &fips_approved));
+ }
+ 
+ gpg_error_t
+diff --git a/src/visibility.h b/src/visibility.h
+index 14bf624..fd27cf5 100644
+--- a/src/visibility.h
++++ b/src/visibility.h
+@@ -172,6 +172,7 @@ MARK_VISIBLEX (gcry_pk_hash_verify)
+ MARK_VISIBLEX (gcry_pk_random_override_new)
+ 
+ MARK_VISIBLEX (gcry_kdf_derive)
++MARK_VISIBLEX (gcry_kdf_derive_fips)
+ MARK_VISIBLEX (gcry_kdf_open)
+ MARK_VISIBLEX (gcry_kdf_compute)
+ MARK_VISIBLEX (gcry_kdf_final)
+@@ -416,6 +417,7 @@ MARK_VISIBLEX (_gcry_mpi_get_const)
+ #define gcry_mac_ctl                _gcry_USE_THE_UNDERSCORED_FUNCTION
+ 
+ #define gcry_kdf_derive             _gcry_USE_THE_UNDERSCORED_FUNCTION
++#define gcry_kdf_derive_fips        _gcry_USE_THE_UNDERSCORED_FUNCTION
+ #define gcry_kdf_open               _gcry_USE_THE_UNDERSCORED_FUNCTION
+ #define gcry_kdf_compute            _gcry_USE_THE_UNDERSCORED_FUNCTION
+ #define gcry_kdf_final              _gcry_USE_THE_UNDERSCORED_FUNCTION
+-- 
+2.43.5
+

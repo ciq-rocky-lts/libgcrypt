@@ -1,0 +1,137 @@
+From 80b6e5595961038e438eca220f2d860b7a2da676 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 10:56:17 -0700
+Subject: [PATCH 18/34] Add an internal flag int 'fips_strict' to
+ _gcry_pk_sign_md().
+
+We will need this to allow internal flags to be used
+(e.g. rfc6979) that should be disallowed from users
+of the library when in FIPS mode.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/ecc.c     | 6 ++++--
+ cipher/pubkey.c  | 2 +-
+ cipher/rsa.c     | 6 ++++--
+ src/gcrypt-int.h | 2 +-
+ src/visibility.c | 2 +-
+ 5 files changed, 11 insertions(+), 7 deletions(-)
+
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index aff469f..101ee89 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -325,6 +325,7 @@ test_keys_fips (gcry_sexp_t skey)
+   gcry_sexp_t sig = NULL;
+   char plaintext[128];
+   int rc;
++  int fips_strict = 0; /* Selftest must allow rfc6979. */
+ 
+   /* Create a random plaintext.  */
+   _gcry_randomize (plaintext, sizeof plaintext, GCRY_WEAK_RANDOM);
+@@ -339,7 +340,7 @@ test_keys_fips (gcry_sexp_t skey)
+   _gcry_md_write (hd, plaintext, sizeof(plaintext));
+ 
+   /* Sign the data */
+-  rc = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL);
++  rc = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (rc)
+     {
+       log_error ("ECDSA operation: signing failed: %s\n", gpg_strerror (rc));
+@@ -1777,6 +1778,7 @@ selftest_hash_sign (gcry_sexp_t pkey, gcry_sexp_t skey)
+   gcry_mpi_t calculated_r = NULL;
+   gcry_mpi_t calculated_s = NULL;
+   int cmp;
++  int fips_strict = 0; /* Selftest must allow rfc6979. */
+ 
+   err = _gcry_md_open (&hd, md_algo, 0);
+   if (err)
+@@ -1797,7 +1799,7 @@ selftest_hash_sign (gcry_sexp_t pkey, gcry_sexp_t skey)
+       goto leave;
+     }
+ 
+-  err = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL);
++  err = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (err)
+     {
+       errtxt = "signing failed";
+diff --git a/cipher/pubkey.c b/cipher/pubkey.c
+index e43895f..6424623 100644
+--- a/cipher/pubkey.c
++++ b/cipher/pubkey.c
+@@ -477,7 +477,7 @@ _gcry_pk_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_hash, gcry_sexp_t s_skey)
+ 
+ gcry_err_code_t
+ _gcry_pk_sign_md (gcry_sexp_t *r_sig, const char *tmpl, gcry_md_hd_t hd_orig,
+-                  gcry_sexp_t s_skey, gcry_ctx_t ctx)
++                  gcry_sexp_t s_skey, gcry_ctx_t ctx, int fips_strict)
+ {
+   gcry_err_code_t rc;
+   gcry_pk_spec_t *spec;
+diff --git a/cipher/rsa.c b/cipher/rsa.c
+index 76d7f34..dfa7847 100644
+--- a/cipher/rsa.c
++++ b/cipher/rsa.c
+@@ -186,6 +186,7 @@ test_keys_fips (gcry_sexp_t skey)
+   const char *data_tmpl = "(data (flags pkcs1) (hash %s %b))";
+   gcry_md_hd_t hd = NULL;
+   int ec;
++  int fips_strict = 0;
+ 
+   /* Create a random plaintext.  */
+   _gcry_randomize (plaintext, sizeof plaintext, GCRY_WEAK_RANDOM);
+@@ -197,7 +198,7 @@ test_keys_fips (gcry_sexp_t skey)
+   _gcry_md_write (hd, plaintext, sizeof(plaintext));
+ 
+   /* Use the RSA secret function to create a signature of the plaintext.  */
+-  ec = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL);
++  ec = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (ec)
+     goto leave;
+ 
+@@ -1811,6 +1812,7 @@ selftest_hash_sign_2048 (gcry_sexp_t pkey, gcry_sexp_t skey)
+     "e5cc64e3aee2ba2862d04348ea71f65454f74f9fd1e3108005cc367ca41585a4";
+   gcry_mpi_t ref_mpi = NULL;
+   gcry_mpi_t sig_mpi = NULL;
++  int fips_strict = 0;
+ 
+   err = _gcry_md_open (&hd, md_algo, 0);
+   if (err)
+@@ -1821,7 +1823,7 @@ selftest_hash_sign_2048 (gcry_sexp_t pkey, gcry_sexp_t skey)
+ 
+   _gcry_md_write (hd, sample_data, sizeof(sample_data));
+ 
+-  err = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL);
++  err = _gcry_pk_sign_md (&sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (err)
+     {
+       errtxt = "signing failed";
+diff --git a/src/gcrypt-int.h b/src/gcrypt-int.h
+index 7474d72..5e8f23d 100644
+--- a/src/gcrypt-int.h
++++ b/src/gcrypt-int.h
+@@ -116,7 +116,7 @@ gpg_error_t _gcry_ecc_mul_point (int algo, unsigned char *result,
+                                  const unsigned char *point);
+ gcry_err_code_t _gcry_pk_sign_md (gcry_sexp_t *r_sig, const char *tmpl,
+                                   gcry_md_hd_t hd, gcry_sexp_t s_skey,
+-                                  gcry_ctx_t ctx);
++                                  gcry_ctx_t ctx, int fips_strict);
+ gcry_err_code_t _gcry_pk_verify_md (gcry_sexp_t s_sig, const char *tmpl,
+                                     gcry_md_hd_t hd, gcry_sexp_t s_pkey,
+                                     gcry_ctx_t ctx);
+diff --git a/src/visibility.c b/src/visibility.c
+index b8fd8fc..35fb25e 100644
+--- a/src/visibility.c
++++ b/src/visibility.c
+@@ -1039,7 +1039,7 @@ gcry_pk_hash_sign (gcry_sexp_t *result, const char *data_tmpl, gcry_sexp_t skey,
+       *result = NULL;
+       return gpg_error (fips_not_operational ());
+     }
+-  return gpg_error (_gcry_pk_sign_md (result, data_tmpl, hd, skey, ctx));
++  return gpg_error (_gcry_pk_sign_md (result, data_tmpl, hd, skey, ctx, 1));
+ }
+ 
+ gcry_error_t
+-- 
+2.43.5
+

@@ -1,0 +1,55 @@
+From 94b60284e9bf6c0d881b03b96e4e0fb7e1f1abb1 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Tue, 1 Oct 2024 10:33:39 -0700
+Subject: [PATCH 06/34] Add new enum gcry_ctl_cmds entry:
+ GCRYCTL_FIPS_CIPHER_MODE_APPROVED.
+
+When called from gcry_cipher_info() returns a 1 in buffer[0]
+if the handle is in FIPS approved mode, 0 in buffer[0]
+if not in FIPS approved mode.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/cipher.c | 11 +++++++++++
+ src/gcrypt.h.in |  3 ++-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/cipher/cipher.c b/cipher/cipher.c
+index d171b94..b6a4a11 100644
+--- a/cipher/cipher.c
++++ b/cipher/cipher.c
+@@ -1786,6 +1786,17 @@ _gcry_cipher_info (gcry_cipher_hd_t h, int cmd, void *buffer, size_t *nbytes)
+         }
+       break;
+ 
++    case GCRYCTL_FIPS_CIPHER_MODE_APPROVED:
++      if (!h || !buffer || !nbytes)
++        rc = GPG_ERR_INV_ARG;
++      else
++        {
++          unsigned char mode = h->fips_approved ? 1 : 0;
++          memcpy (buffer, &mode, 1);
++          *nbytes = 1;
++        }
++      break;
++
+     default:
+       rc = GPG_ERR_INV_OP;
+     }
+diff --git a/src/gcrypt.h.in b/src/gcrypt.h.in
+index 6fd2b4d..ec516b7 100644
+--- a/src/gcrypt.h.in
++++ b/src/gcrypt.h.in
+@@ -334,7 +334,8 @@ enum gcry_ctl_cmds
+     GCRYCTL_FIPS_SERVICE_INDICATOR_FUNCTION = 84,
+     GCRYCTL_FIPS_SERVICE_INDICATOR_MAC = 85,
+     GCRYCTL_FIPS_SERVICE_INDICATOR_MD = 86,
+-    GCRYCTL_FIPS_SERVICE_INDICATOR_PK_FLAGS = 87
++    GCRYCTL_FIPS_SERVICE_INDICATOR_PK_FLAGS = 87,
++    GCRYCTL_FIPS_CIPHER_MODE_APPROVED = 88
+   };
+ 
+ /* Perform various operations defined by CMD. */
+-- 
+2.43.5
+

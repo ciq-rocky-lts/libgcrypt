@@ -1,0 +1,29 @@
+From 3409e12910fcc3f9928197cb4de2f4515a67380b Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Tue, 1 Oct 2024 09:30:31 -0700
+Subject: [PATCH 04/34] Add an internal bitfield fips_approved:1 to struct
+ gcry_cipher_handle.
+
+Set to 1 if a FIPS approved cipher mode was initialized.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/cipher-internal.h | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/cipher/cipher-internal.h b/cipher/cipher-internal.h
+index c8a1097..b9a91ab 100644
+--- a/cipher/cipher-internal.h
++++ b/cipher/cipher-internal.h
+@@ -228,6 +228,8 @@ struct gcry_cipher_handle
+ 
+   int mode;
+   unsigned int flags;
++  /* Set to 1 if this handle is in FIPS approved mode. */
++  unsigned int fips_approved:1;
+ 
+   struct {
+     unsigned int key:1; /* Set to 1 if a key has been set.  */
+-- 
+2.43.5
+

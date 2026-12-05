@@ -1,0 +1,92 @@
+From f41e01a821169d1e4818c2c1bbd7021bbcdca266 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Wed, 25 Sep 2024 15:43:23 -0700
+Subject: [PATCH 14/34] Update strings in valid_string_in_sexp[] array to allow
+ FIPS parameters.
+
+Some of these are not internally allowed by FIPS
+(eg. ecdh) but they are blocked internally so it
+doesn't hurt to allow them through the PK filter.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ src/fips.c | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/src/fips.c b/src/fips.c
+index 6c34cf8..ed4bc22 100644
+--- a/src/fips.c
++++ b/src/fips.c
+@@ -458,29 +458,69 @@ _gcry_fips_indicator_function (va_list arg_ptr)
+ 
+ /* Note: the array should be sorted.  */
+ static const char *valid_string_in_sexp[] = {
++  "a",
++  "b",
++  "comp",
+   "curve",
+   "d",
+   "data",
++  "domain",
++  "dsa",
+   "e",
++  "ecc",
+   "ecdsa",
++  "ecdh",
++  "elg",
++  "enc-val",
+   "flags",
++  "g",
++  "g.x",
++  "g.y",
+   "genkey",
++  "h",
+   "hash",
++  "hash-algo",
++  "key-data",
+   "n",
+   "nbits",
++  "no-keytest",
++  "nocomp",
++  "noparam",
++  "oaep",
++  "openpgp-rsa",
++  "p",
++  "param",
+   "pkcs1",
++  "pkcs1-raw",
++  "prehash",
+   "private-key",
++  "protected-private-key",
+   "pss",
+   "public-key",
+   "q",
++  "q.x",
++  "q.y",
++  "qbits",
+   "r",
+   "raw",
++  "rfc6979",
+   "rsa",
+   "rsa-use-e",
+   "s",
+   "salt-length",
++  "seed",
++  "shadowed",
++  "shadowed-private-key",
+   "sig-val",
++  "test-parms",
++  "transient-key",
++  "use-fips186",
++  "use-fips186-2",
++  "u",
+   "value"
++  "x",
++  "xvalue",
++  "y"
+ };
+ 
+ static gpg_err_code_t check_pk_algo_name(const byte *val, unsigned short len)
+-- 
+2.43.5
+

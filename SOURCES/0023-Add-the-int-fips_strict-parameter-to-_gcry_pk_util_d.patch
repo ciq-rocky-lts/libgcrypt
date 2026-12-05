@@ -1,0 +1,164 @@
+From 71cb639ea33b016f2a6e32866137e146ece75e94 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 11:24:13 -0700
+Subject: [PATCH 23/34] Add the 'int fips_strict' parameter to
+ _gcry_pk_util_data_to_mpi()
+
+This will allow it to relax flag parsing when in selftest mode
+or using non-approved calls.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/dsa.c             | 4 ++--
+ cipher/ecc.c             | 6 +++---
+ cipher/elgamal.c         | 6 +++---
+ cipher/pubkey-internal.h | 3 ++-
+ cipher/pubkey-util.c     | 2 +-
+ cipher/rsa.c             | 6 +++---
+ 6 files changed, 14 insertions(+), 13 deletions(-)
+
+diff --git a/cipher/dsa.c b/cipher/dsa.c
+index d00a183..daed697 100644
+--- a/cipher/dsa.c
++++ b/cipher/dsa.c
+@@ -1090,7 +1090,7 @@ dsa_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips
+   _gcry_pk_util_init_encoding_ctx (&ctx, PUBKEY_OP_SIGN, nbits);
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -1164,7 +1164,7 @@ dsa_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+   _gcry_pk_util_init_encoding_ctx (&ctx, PUBKEY_OP_VERIFY, nbits);
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index a5b8310..aaf142c 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -787,7 +787,7 @@ ecc_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips
+     ctx.hash_algo = GCRY_MD_NONE;
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -899,7 +899,7 @@ ecc_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+     ctx.hash_algo = GCRY_MD_NONE;
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -1033,7 +1033,7 @@ ecc_encrypt_raw (gcry_sexp_t *r_ciph, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+   /*
+    * Extract the data.
+    */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, 0);
+   if (rc)
+     goto leave;
+ 
+diff --git a/cipher/elgamal.c b/cipher/elgamal.c
+index d9c2078..17e158a 100644
+--- a/cipher/elgamal.c
++++ b/cipher/elgamal.c
+@@ -826,7 +826,7 @@ elg_encrypt (gcry_sexp_t *r_ciph, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+                                    elg_get_nbits (keyparms));
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, 0);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -984,7 +984,7 @@ elg_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips
+                                    elg_get_nbits (keyparms));
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -1049,7 +1049,7 @@ elg_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+                                    elg_get_nbits (s_keyparms));
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+diff --git a/cipher/pubkey-internal.h b/cipher/pubkey-internal.h
+index 2382477..b8fa5be 100644
+--- a/cipher/pubkey-internal.h
++++ b/cipher/pubkey-internal.h
+@@ -43,7 +43,8 @@ void _gcry_pk_util_init_encoding_ctx (struct pk_encoding_ctx *ctx,
+ void _gcry_pk_util_free_encoding_ctx (struct pk_encoding_ctx *ctx);
+ gcry_err_code_t _gcry_pk_util_data_to_mpi (gcry_sexp_t input,
+                                            gcry_mpi_t *ret_mpi,
+-                                           struct pk_encoding_ctx *ctx);
++                                           struct pk_encoding_ctx *ctx,
++                                           int fips_strict);
+ 
+ 
+ 
+diff --git a/cipher/pubkey-util.c b/cipher/pubkey-util.c
+index 0eeecd5..70e38f2 100644
+--- a/cipher/pubkey-util.c
++++ b/cipher/pubkey-util.c
+@@ -753,7 +753,7 @@ _gcry_pk_util_free_encoding_ctx (struct pk_encoding_ctx *ctx)
+    testing.  */
+ gcry_err_code_t
+ _gcry_pk_util_data_to_mpi (gcry_sexp_t input, gcry_mpi_t *ret_mpi,
+-                           struct pk_encoding_ctx *ctx)
++                           struct pk_encoding_ctx *ctx, int fips_strict)
+ {
+   gcry_err_code_t rc = 0;
+   gcry_sexp_t ldata, lhash, lvalue;
+diff --git a/cipher/rsa.c b/cipher/rsa.c
+index 6498a57..c55b3a4 100644
+--- a/cipher/rsa.c
++++ b/cipher/rsa.c
+@@ -1353,7 +1353,7 @@ rsa_encrypt (gcry_sexp_t *r_ciph, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+   _gcry_pk_util_init_encoding_ctx (&ctx, PUBKEY_OP_ENCRYPT, nbits);
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, 0);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -1549,7 +1549,7 @@ rsa_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips
+   _gcry_pk_util_init_encoding_ctx (&ctx, PUBKEY_OP_SIGN, nbits);
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+@@ -1655,7 +1655,7 @@ rsa_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fip
+   _gcry_pk_util_init_encoding_ctx (&ctx, PUBKEY_OP_VERIFY, nbits);
+ 
+   /* Extract the data.  */
+-  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx);
++  rc = _gcry_pk_util_data_to_mpi (s_data, &data, &ctx, fips_strict);
+   if (rc)
+     goto leave;
+   if (DBG_CIPHER)
+-- 
+2.43.5
+

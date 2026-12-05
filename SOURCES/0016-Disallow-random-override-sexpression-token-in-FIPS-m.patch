@@ -1,0 +1,65 @@
+From a18cf54ef32108dd792beb7ffc68f7bfd6153a2f Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 27 Sep 2024 10:35:07 -0700
+Subject: [PATCH 16/34] Disallow "random-override" sexpression token in FIPS
+ mode
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/pubkey-util.c | 19 +++++++++++++++++++
+ 1 file changed, 19 insertions(+)
+
+diff --git a/cipher/pubkey-util.c b/cipher/pubkey-util.c
+index 56c8ef5..223d5d4 100644
+--- a/cipher/pubkey-util.c
++++ b/cipher/pubkey-util.c
+@@ -760,6 +760,7 @@ _gcry_pk_util_data_to_mpi (gcry_sexp_t input, gcry_mpi_t *ret_mpi,
+   const char *s;
+   int unknown_flag = 0;
+   int parsed_flags = 0;
++  int in_fips_mode = fips_mode();
+ 
+   *ret_mpi = NULL;
+   ldata = sexp_find_token (input, "data", 0);
+@@ -1048,6 +1049,12 @@ _gcry_pk_util_data_to_mpi (gcry_sexp_t input, gcry_mpi_t *ret_mpi,
+           list = sexp_find_token (ldata, "random-override", 0);
+           if (list)
+             {
++              if (in_fips_mode)
++                {
++                  rc = GPG_ERR_INV_SEXP;
++                  sexp_release (list);
++                  goto leave;
++                }
+               s = sexp_nth_data (list, 1, &n);
+               if (!s)
+                 rc = GPG_ERR_NO_OBJ;
+@@ -1229,6 +1236,12 @@ _gcry_pk_util_data_to_mpi (gcry_sexp_t input, gcry_mpi_t *ret_mpi,
+           list = sexp_find_token (ldata, "random-override", 0);
+           if (list)
+             {
++              if (in_fips_mode)
++                {
++                  rc = GPG_ERR_INV_SEXP;
++                  sexp_release (list);
++                  goto leave;
++                }
+               s = sexp_nth_data (list, 1, &n);
+               if (!s)
+                 rc = GPG_ERR_NO_OBJ;
+@@ -1328,6 +1341,12 @@ _gcry_pk_util_data_to_mpi (gcry_sexp_t input, gcry_mpi_t *ret_mpi,
+       list = sexp_find_token (ldata, "random-override", 0);
+       if (list)
+         {
++          if (in_fips_mode)
++            {
++              rc = GPG_ERR_INV_SEXP;
++              sexp_release (list);
++              goto leave;
++            }
+           s = sexp_nth_data (list, 1, &n);
+           if (!s)
+             rc = GPG_ERR_NO_OBJ;
+-- 
+2.43.5
+

@@ -1,0 +1,102 @@
+From ad8558d48b72da06064ef351d0da941385f48510 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 14:18:36 -0700
+Subject: [PATCH 22/34] Add the 'int fips_strict' parameter to
+ _gcry_pk_util_preparse_sigval()
+
+This will allow it to relax flag parsing when in selftest mode
+or using non-approved calls.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/dsa.c             | 2 +-
+ cipher/ecc.c             | 2 +-
+ cipher/elgamal.c         | 2 +-
+ cipher/pubkey-internal.h | 3 ++-
+ cipher/pubkey-util.c     | 3 ++-
+ cipher/rsa.c             | 2 +-
+ 6 files changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/cipher/dsa.c b/cipher/dsa.c
+index e5a326d..d00a183 100644
+--- a/cipher/dsa.c
++++ b/cipher/dsa.c
+@@ -1171,7 +1171,7 @@ dsa_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+     log_mpidump ("dsa_verify data", data);
+ 
+   /* Extract the signature value.  */
+-  rc = _gcry_pk_util_preparse_sigval (s_sig, dsa_names, &l1, NULL);
++  rc = _gcry_pk_util_preparse_sigval (s_sig, dsa_names, &l1, NULL, fips_strict);
+   if (rc)
+     goto leave;
+   rc = _gcry_sexp_extract_param (l1, NULL, "rs", &sig_r, &sig_s, NULL);
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index 7d1b4be..a5b8310 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -917,7 +917,7 @@ ecc_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+   /*
+    * Extract the signature value.
+    */
+-  rc = _gcry_pk_util_preparse_sigval (s_sig, ecc_names, &l1, &sigflags);
++  rc = _gcry_pk_util_preparse_sigval (s_sig, ecc_names, &l1, &sigflags, fips_strict);
+   if (rc)
+     goto leave;
+   rc = sexp_extract_param (l1, NULL, (sigflags & PUBKEY_FLAG_EDDSA)? "/rs":"rs",
+diff --git a/cipher/elgamal.c b/cipher/elgamal.c
+index 2d51cc4..d9c2078 100644
+--- a/cipher/elgamal.c
++++ b/cipher/elgamal.c
+@@ -1061,7 +1061,7 @@ elg_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t s_keyparms, int f
+     }
+ 
+   /* Extract the signature value.  */
+-  rc = _gcry_pk_util_preparse_sigval (s_sig, elg_names, &l1, NULL);
++  rc = _gcry_pk_util_preparse_sigval (s_sig, elg_names, &l1, NULL, fips_strict);
+   if (rc)
+     goto leave;
+   rc = sexp_extract_param (l1, NULL, "rs", &sig_r, &sig_s, NULL);
+diff --git a/cipher/pubkey-internal.h b/cipher/pubkey-internal.h
+index 0ca7709..2382477 100644
+--- a/cipher/pubkey-internal.h
++++ b/cipher/pubkey-internal.h
+@@ -31,7 +31,8 @@ gpg_err_code_t _gcry_pk_util_get_rsa_use_e (gcry_sexp_t list,
+ gpg_err_code_t _gcry_pk_util_preparse_sigval (gcry_sexp_t s_sig,
+                                               const char **algo_names,
+                                               gcry_sexp_t *r_parms,
+-                                              int *r_eccflags);
++                                              int *r_eccflags,
++                                              int fips_strict);
+ gpg_err_code_t _gcry_pk_util_preparse_encval (gcry_sexp_t sexp,
+                                               const char **algo_names,
+                                               gcry_sexp_t *r_parms,
+diff --git a/cipher/pubkey-util.c b/cipher/pubkey-util.c
+index 223d5d4..0eeecd5 100644
+--- a/cipher/pubkey-util.c
++++ b/cipher/pubkey-util.c
+@@ -416,7 +416,8 @@ _gcry_pk_util_get_rsa_use_e (gcry_sexp_t list, unsigned long *r_e)
+    algorithms.  */
+ gpg_err_code_t
+ _gcry_pk_util_preparse_sigval (gcry_sexp_t s_sig, const char **algo_names,
+-                               gcry_sexp_t *r_parms, int *r_eccflags)
++                               gcry_sexp_t *r_parms, int *r_eccflags,
++                               int fips_strict)
+ {
+   gpg_err_code_t rc;
+   gcry_sexp_t l1 = NULL;
+diff --git a/cipher/rsa.c b/cipher/rsa.c
+index 8f812ac..6498a57 100644
+--- a/cipher/rsa.c
++++ b/cipher/rsa.c
+@@ -1667,7 +1667,7 @@ rsa_verify (gcry_sexp_t s_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fip
+     }
+ 
+   /* Extract the signature value.  */
+-  rc = _gcry_pk_util_preparse_sigval (s_sig, rsa_names, &l1, NULL);
++  rc = _gcry_pk_util_preparse_sigval (s_sig, rsa_names, &l1, NULL, fips_strict);
+   if (rc)
+     goto leave;
+   rc = sexp_extract_param (l1, NULL, "s", &sig, NULL);
+-- 
+2.43.5
+

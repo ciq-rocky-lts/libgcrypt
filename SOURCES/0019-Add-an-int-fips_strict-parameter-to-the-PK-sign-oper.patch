@@ -1,0 +1,110 @@
+From 22aa4f5ca4cabeb488fd6ec312870f7cd0235a57 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 11:02:59 -0700
+Subject: [PATCH 19/34] Add an 'int fips_strict' parameter to the PK sign
+ operations.
+
+We will use this to allow FIPS disallowed flags when
+used internally via selftest.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/dsa.c       | 2 +-
+ cipher/ecc.c       | 2 +-
+ cipher/elgamal.c   | 2 +-
+ cipher/pubkey.c    | 4 ++--
+ cipher/rsa.c       | 2 +-
+ src/cipher-proto.h | 3 ++-
+ 6 files changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/cipher/dsa.c b/cipher/dsa.c
+index e559f9f..62bf2d9 100644
+--- a/cipher/dsa.c
++++ b/cipher/dsa.c
+@@ -1072,7 +1072,7 @@ dsa_check_secret_key (gcry_sexp_t keyparms)
+ 
+ 
+ static gcry_err_code_t
+-dsa_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms)
++dsa_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips_strict)
+ {
+   gcry_err_code_t rc;
+   struct pk_encoding_ctx ctx;
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index 101ee89..2fbd176 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -754,7 +754,7 @@ ecc_check_secret_key (gcry_sexp_t keyparms)
+ 
+ 
+ static gcry_err_code_t
+-ecc_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms)
++ecc_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips_strict)
+ {
+   gcry_err_code_t rc;
+   struct pk_encoding_ctx ctx;
+diff --git a/cipher/elgamal.c b/cipher/elgamal.c
+index eead450..39cd7a8 100644
+--- a/cipher/elgamal.c
++++ b/cipher/elgamal.c
+@@ -971,7 +971,7 @@ elg_decrypt (gcry_sexp_t *r_plain, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+ 
+ 
+ static gcry_err_code_t
+-elg_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms)
++elg_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips_strict)
+ {
+   gcry_err_code_t rc;
+   struct pk_encoding_ctx ctx;
+diff --git a/cipher/pubkey.c b/cipher/pubkey.c
+index 6424623..386ddf3 100644
+--- a/cipher/pubkey.c
++++ b/cipher/pubkey.c
+@@ -465,7 +465,7 @@ _gcry_pk_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_hash, gcry_sexp_t s_skey)
+   else if (!spec->flags.fips && fips_mode ())
+     rc = GPG_ERR_PUBKEY_ALGO;
+   else if (spec->sign)
+-    rc = spec->sign (r_sig, s_hash, keyparms);
++    rc = spec->sign (r_sig, s_hash, keyparms, 0);
+   else
+     rc = GPG_ERR_NOT_IMPLEMENTED;
+ 
+@@ -609,7 +609,7 @@ _gcry_pk_sign_md (gcry_sexp_t *r_sig, const char *tmpl, gcry_md_hd_t hd_orig,
+           if (rc != 0)
+             goto leave;
+         }
+-      rc = spec->sign (r_sig, s_hash, keyparms);
++      rc = spec->sign (r_sig, s_hash, keyparms, fips_strict);
+     }
+   else
+     rc = GPG_ERR_NOT_IMPLEMENTED;
+diff --git a/cipher/rsa.c b/cipher/rsa.c
+index dfa7847..dc69c6d 100644
+--- a/cipher/rsa.c
++++ b/cipher/rsa.c
+@@ -1531,7 +1531,7 @@ rsa_decrypt (gcry_sexp_t *r_plain, gcry_sexp_t s_data, gcry_sexp_t keyparms)
+ 
+ 
+ static gcry_err_code_t
+-rsa_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms)
++rsa_sign (gcry_sexp_t *r_sig, gcry_sexp_t s_data, gcry_sexp_t keyparms, int fips_strict)
+ {
+   gpg_err_code_t rc;
+   struct pk_encoding_ctx ctx;
+diff --git a/src/cipher-proto.h b/src/cipher-proto.h
+index 3672916..2da7a38 100644
+--- a/src/cipher-proto.h
++++ b/src/cipher-proto.h
+@@ -69,7 +69,8 @@ typedef gcry_err_code_t (*gcry_pk_decrypt_t) (gcry_sexp_t *r_plain,
+ /* Type for the pk_sign function.  */
+ typedef gcry_err_code_t (*gcry_pk_sign_t) (gcry_sexp_t *r_sig,
+                                            gcry_sexp_t s_data,
+-                                           gcry_sexp_t keyparms);
++                                           gcry_sexp_t keyparms,
++                                           int fips_strict);
+ 
+ /* Type for the pk_verify function.  */
+ typedef gcry_err_code_t (*gcry_pk_verify_t) (gcry_sexp_t s_sig,
+-- 
+2.43.5
+

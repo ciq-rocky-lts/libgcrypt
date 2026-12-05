@@ -1,0 +1,33 @@
+From 3892bfe4c7768bda46418e28c3c1dde3626fae35 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 27 Sep 2024 15:46:46 -0700
+Subject: [PATCH 31/34] In FIPS mode restrict allowed cipher modes in
+ tests/benchmark
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ tests/benchmark.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/tests/benchmark.c b/tests/benchmark.c
+index a45fc5f..1c66452 100644
+--- a/tests/benchmark.c
++++ b/tests/benchmark.c
+@@ -947,6 +947,14 @@ cipher_bench ( const char *algoname )
+       if (in_fips_mode && modes[modeidx].mode == GCRY_CIPHER_MODE_GCM)
+         continue;
+ 
++      /* OCB is not available in FIPS mode */
++      if (in_fips_mode && modes[modeidx].mode == GCRY_CIPHER_MODE_OCB)
++        continue;
++
++      /* EAX is not available in FIPS mode */
++      if (in_fips_mode && modes[modeidx].mode == GCRY_CIPHER_MODE_EAX)
++        continue;
++
+       if (modes[modeidx].req_blocksize > 0
+           && blklen != modes[modeidx].req_blocksize)
+         {
+-- 
+2.43.5
+

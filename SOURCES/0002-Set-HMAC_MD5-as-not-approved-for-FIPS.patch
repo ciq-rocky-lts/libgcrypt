@@ -1,0 +1,26 @@
+From ca4ae66ba1accdba9d80adb5fa1795f2966a7219 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Tue, 24 Sep 2024 08:50:42 -0700
+Subject: [PATCH 02/34] Set HMAC_MD5 as not approved for FIPS.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/mac-hmac.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/cipher/mac-hmac.c b/cipher/mac-hmac.c
+index 9fac77d..f1ab568 100644
+--- a/cipher/mac-hmac.c
++++ b/cipher/mac-hmac.c
+@@ -1413,7 +1413,7 @@ const gcry_mac_spec_t _gcry_mac_type_spec_hmac_tiger1 = {
+ #endif
+ #if USE_MD5
+ const gcry_mac_spec_t _gcry_mac_type_spec_hmac_md5 = {
+-  GCRY_MAC_HMAC_MD5, {0, 1}, "HMAC_MD5",
++  GCRY_MAC_HMAC_MD5, {0, 0}, "HMAC_MD5",
+   &hmac_ops
+ };
+ #endif
+-- 
+2.43.5
+

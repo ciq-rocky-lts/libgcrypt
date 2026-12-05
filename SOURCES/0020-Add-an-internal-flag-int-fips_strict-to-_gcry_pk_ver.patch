@@ -1,0 +1,141 @@
+From 5282152fc94a205c6d7e4e3cec6d0f01b88a1712 Mon Sep 17 00:00:00 2001
+From: Jeremy Allison <jallison@ciq.com>
+Date: Fri, 4 Oct 2024 11:07:09 -0700
+Subject: [PATCH 20/34] Add an internal flag int 'fips_strict' to
+ _gcry_pk_verify_md().
+
+We will need this to allow internal flags to be used
+(e.g. rfc6979) that should be disallowed from users
+of the library when in FIPS mode.
+
+Signed-off-by: Jeremy Allison <jallison@ciq.com>
+---
+ cipher/ecc.c     | 8 ++++----
+ cipher/pubkey.c  | 2 +-
+ cipher/rsa.c     | 8 ++++----
+ src/gcrypt-int.h | 2 +-
+ src/visibility.c | 2 +-
+ 5 files changed, 11 insertions(+), 11 deletions(-)
+
+diff --git a/cipher/ecc.c b/cipher/ecc.c
+index 2fbd176..b09e4a5 100644
+--- a/cipher/ecc.c
++++ b/cipher/ecc.c
+@@ -348,7 +348,7 @@ test_keys_fips (gcry_sexp_t skey)
+     }
+ 
+   /* Verify this signature.  */
+-  rc = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL);
++  rc = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (rc)
+     {
+       log_error ("ECDSA operation: verification failed: %s\n", gpg_strerror (rc));
+@@ -359,7 +359,7 @@ test_keys_fips (gcry_sexp_t skey)
+   _gcry_md_reset(hd);
+   plaintext[sizeof plaintext / 2] ^= 1;
+   _gcry_md_write (hd, plaintext, sizeof(plaintext));
+-  rc = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL);
++  rc = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (rc != GPG_ERR_BAD_SIGNATURE)
+     {
+       log_error ("ECDSA operation: signature verification worked on modified data\n");
+@@ -1845,7 +1845,7 @@ selftest_hash_sign (gcry_sexp_t pkey, gcry_sexp_t skey)
+   errtxt = NULL;
+ 
+   /* verify generated signature */
+-  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL);
++  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL, fips_strict);
+   if (err)
+     {
+       errtxt = "verify failed";
+@@ -1854,7 +1854,7 @@ selftest_hash_sign (gcry_sexp_t pkey, gcry_sexp_t skey)
+ 
+   _gcry_md_reset(hd);
+   _gcry_md_write (hd, sample_data_bad, strlen(sample_data_bad));
+-  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL);
++  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL, fips_strict);
+   if (gcry_err_code (err) != GPG_ERR_BAD_SIGNATURE)
+     {
+       errtxt = "bad signature not detected";
+diff --git a/cipher/pubkey.c b/cipher/pubkey.c
+index 386ddf3..fe8f5fe 100644
+--- a/cipher/pubkey.c
++++ b/cipher/pubkey.c
+@@ -656,7 +656,7 @@ _gcry_pk_verify (gcry_sexp_t s_sig, gcry_sexp_t s_hash, gcry_sexp_t s_pkey)
+ 
+ gcry_err_code_t
+ _gcry_pk_verify_md (gcry_sexp_t s_sig, const char *tmpl, gcry_md_hd_t hd_orig,
+-                    gcry_sexp_t s_pkey, gcry_ctx_t ctx)
++                    gcry_sexp_t s_pkey, gcry_ctx_t ctx, int fips_strict)
+ {
+   gcry_err_code_t rc;
+   gcry_pk_spec_t *spec;
+diff --git a/cipher/rsa.c b/cipher/rsa.c
+index dc69c6d..64e63c0 100644
+--- a/cipher/rsa.c
++++ b/cipher/rsa.c
+@@ -203,7 +203,7 @@ test_keys_fips (gcry_sexp_t skey)
+     goto leave;
+ 
+   /* Use the RSA public function to verify this signature.  */
+-  ec = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL);
++  ec = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (ec)
+     goto leave;
+ 
+@@ -211,7 +211,7 @@ test_keys_fips (gcry_sexp_t skey)
+   _gcry_md_reset(hd);
+   plaintext[sizeof plaintext / 2] ^= 1;
+   _gcry_md_write (hd, plaintext, sizeof(plaintext));
+-  ec = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL);
++  ec = _gcry_pk_verify_md (sig, data_tmpl, hd, skey, NULL, fips_strict);
+   if (ec != GPG_ERR_BAD_SIGNATURE)
+     goto leave; /* Signature verification worked on modified data  */
+ 
+@@ -1850,7 +1850,7 @@ selftest_hash_sign_2048 (gcry_sexp_t pkey, gcry_sexp_t skey)
+       goto leave;
+     }
+ 
+-  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL);
++  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL, fips_strict);
+   if (err)
+     {
+       errtxt = "verify failed";
+@@ -1859,7 +1859,7 @@ selftest_hash_sign_2048 (gcry_sexp_t pkey, gcry_sexp_t skey)
+ 
+   _gcry_md_reset(hd);
+   _gcry_md_write (hd, sample_data_bad, sizeof(sample_data_bad));
+-  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL);
++  err = _gcry_pk_verify_md (sig, data_tmpl, hd, pkey, NULL, fips_strict);
+   if (gcry_err_code (err) != GPG_ERR_BAD_SIGNATURE)
+     {
+       errtxt = "bad signature not detected";
+diff --git a/src/gcrypt-int.h b/src/gcrypt-int.h
+index 5e8f23d..c39a528 100644
+--- a/src/gcrypt-int.h
++++ b/src/gcrypt-int.h
+@@ -119,7 +119,7 @@ gcry_err_code_t _gcry_pk_sign_md (gcry_sexp_t *r_sig, const char *tmpl,
+                                   gcry_ctx_t ctx, int fips_strict);
+ gcry_err_code_t _gcry_pk_verify_md (gcry_sexp_t s_sig, const char *tmpl,
+                                     gcry_md_hd_t hd, gcry_sexp_t s_pkey,
+-                                    gcry_ctx_t ctx);
++                                    gcry_ctx_t ctx, int fips_strict);
+ gpg_err_code_t _gcry_pk_random_override_new (gcry_ctx_t *r_ctx,
+                                              const unsigned char *p,
+                                              size_t len);
+diff --git a/src/visibility.c b/src/visibility.c
+index 35fb25e..a24357a 100644
+--- a/src/visibility.c
++++ b/src/visibility.c
+@@ -1056,7 +1056,7 @@ gcry_pk_hash_verify (gcry_sexp_t sigval, const char *data_tmpl, gcry_sexp_t pkey
+ {
+   if (!fips_is_operational ())
+     return gpg_error (fips_not_operational ());
+-  return gpg_error (_gcry_pk_verify_md (sigval, data_tmpl, hd, pkey, ctx));
++  return gpg_error (_gcry_pk_verify_md (sigval, data_tmpl, hd, pkey, ctx, 1));
+ }
+ 
+ gcry_error_t
+-- 
+2.43.5
+
